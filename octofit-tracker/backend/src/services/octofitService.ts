@@ -81,11 +81,52 @@ export async function createTeam(input: TeamInput) {
 }
 
 export async function getLeaderboard() {
-  return [];
+  const totals = await Activity.aggregate<{ _id: Types.ObjectId; totalPoints: number }>([
+    { $group: { _id: '$team', totalPoints: { $sum: '$points' } } },
+  ]);
+  const teams = await Team.find({
+    _id: { $in: totals.map(({ _id }) => _id) },
+  }).lean();
+  const teamNames = new Map(teams.map((team) => [team._id.toString(), team.name]));
+
+  return totals
+    .map(({ _id, totalPoints }) => ({
+      teamName: teamNames.get(_id.toString()),
+      totalPoints,
+    }))
+    .filter((entry): entry is { teamName: string; totalPoints: number } => entry.teamName !== undefined)
+    .sort((left, right) => right.totalPoints - left.totalPoints)
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
 }
 
-export async function suggestWorkouts(_userEmail: string) {
-  return Workout.find().limit(1).lean();
+export async function suggestWorkouts(userEmail: string) {
+  const user = await User.findOne({ email: userEmail }).lean();
+  if (!user) {
+    throw httpError(404, 'User not found');
+  }
+
+  const recentActivities = await Activity.find({ user: user._id })
+    .sort({ occurredAt: -1 })
+    .limit(10)
+    .lean();
+  const recentFocus = recentActivities
+    .map((activity) => activity.type)
+    .find((type): type is string => typeof type === 'string' && type.length > 0);
+  const focus = recentFocus ?? user.fitnessGoal;
+
+  const workout = await Workout.findOne({
+    $or: [
+      { focus },
+      { focus: user.fitnessGoal },
+    ],
+  }).lean();
+  const fallback = workout ?? await Workout.findOne().lean();
+  if (!fallback) return [];
+
+  const reason = recentFocus
+    ? `Matched to your recent ${recentFocus} activity.`
+    : `Matched to your ${user.fitnessGoal} fitness goal.`;
+  return [{ ...fallback, reason }];
 }
 
 export { User };
