@@ -12,6 +12,12 @@ interface ActivityInput {
   minutes?: unknown;
 }
 
+interface TeamInput {
+  name?: unknown;
+  mascot?: unknown;
+  members?: unknown;
+}
+
 export async function listActivities() {
   return Activity.find().lean();
 }
@@ -54,8 +60,24 @@ export async function listTeams() {
   return Team.find().lean();
 }
 
-export async function createTeam(_input: unknown) {
-  throw Object.assign(new Error('Team validation is not implemented yet'), { status: 501 });
+export async function createTeam(input: TeamInput) {
+  const { name, mascot, members = [] } = input ?? {};
+  if (
+    typeof name !== 'string'
+    || name.trim().length === 0
+    || typeof mascot !== 'string'
+    || mascot.trim().length === 0
+    || !Array.isArray(members)
+    || members.some((member) => typeof member !== 'string' || !Types.ObjectId.isValid(member))
+  ) {
+    throw httpError(400, 'Invalid team input');
+  }
+
+  return Team.create({
+    name: name.trim(),
+    mascot: mascot.trim(),
+    members,
+  });
 }
 
 export async function getLeaderboard() {
